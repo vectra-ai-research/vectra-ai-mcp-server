@@ -460,6 +460,186 @@ def coverage_table(case: dict) -> list:
     return rows
 
 
+
+# ------------------------------------------- connected cases, completeness, leads
+#
+# Three optional additions to schema 1. They are additive: a case file without
+# them renders exactly as before.
+
+#: How much of a query's answer the investigation actually saw. A different
+#: axis from a gap outcome (what was done about a question) and from rule
+#: coverage (which workflow rules ran). "No data" is only a finding if the
+#: query was complete.
+COMPLETENESS = {
+    "complete": ("Complete", GREEN),
+    "partial": ("Partial", RUST),
+    "unknown": ("Unknown", RED),
+}
+
+PARTIAL_REASONS = {
+    "row_cap", "timeout", "lookup_error", "wrong_time_slice",
+    "outcome_conflict", "other",
+}
+
+#: What kind of fact links two cases. "temporal" is allowed so the case file
+#: can be honest that two things happened close together, but it never counts
+#: toward the minimum: time proximity alone does not link cases.
+BRIDGE_KINDS = {"infrastructure", "identity", "account", "behavior", "temporal"}
+
+#: Only used to warn when a combined verdict is milder than a member's.
+VERDICT_RANK = {"TP-High": 3, "TP-Low": 2, "Need-more-data": 1, "NMD": 1, "BTP": 0}
+
+
+def _validate_completeness(case: dict) -> list:
+    warnings = []
+    evidence = case.get("evidence") or []
+    state_by_id = {}
+    detail_by_id = {}
+    for i, row in enumerate(evidence):
+        c = row.get("completeness")
+        if row.get("id") is not None:
+            state_by_id[str(row["id"])] = (c or {}).get("state") if isinstance(c, dict) else None
+        if c is None:
+            continue
+        where = f"evidence[{i}].completeness"
+        if not isinstance(c, dict):
+            raise CaseError(f"{where} must be an object with a state")
+        state = c.get("state")
+        if state not in COMPLETENESS:
+            raise CaseError(f"{where}.state is {state!r}; use one of {', '.join(COMPLETENESS)}")
+        if state != "complete" and c.get("reason") not in PARTIAL_REASONS:
+            raise CaseError(
+                f"{where}: a {state} result has to say why; reason is one of "
+                f"{', '.join(sorted(PARTIAL_REASONS))}"
+            )
+        returned, total = c.get("returned"), c.get("total")
+        for key, val in (("returned", returned), ("total", total)):
+            if val is not None and (isinstance(val, bool) or not isinstance(val, int) or val < 0):
+                raise CaseError(f"{where}.{key} must be a non-negative integer")
+        if returned is not None and total is not None:
+            if returned > total:
+                raise CaseError(f"{where}: returned ({returned}) exceeds total ({total})")
+            if state == "complete" and returned != total:
+                raise CaseError(f"{where}: complete means returned equals total; mark it partial")
+        if returned is not None and total is not None:
+            detail_by_id[str(row.get("id"))] = f"{returned}/{total}"
+        if row.get("grade") == "decisive" and state != "complete":
+            warnings.append(
+                f"evidence {row.get('id')!r} is decisive but its result is {state}; "
+                f"the verdict rests on something the query did not fully return"
+            )
+
+    known = set(state_by_id)
+    for i, gap in enumerate(case.get("gaps") or []):
+        refs = gap.get("evidence")
+        if refs is None:
+            continue
+        if not isinstance(refs, list):
+            raise CaseError(f"gaps[{i}].evidence must be a list of evidence ids")
+        for ref in refs:
+            if str(ref) not in known:
+                raise CaseError(f"gaps[{i}].evidence names {ref!r}, which is not an evidence id")
+        if gap.get("outcome") == "NO DATA":
+            weak = [str(r) for r in refs if state_by_id.get(str(r)) not in (None, "complete")]
+            if weak:
+                warnings.append(
+                    f"gaps[{i}] is NO DATA but cites partial evidence ({', '.join(weak)}); "
+                    f"an absence is only a finding when the query was complete"
+                )
+
+    for node in case.get("decisions") or []:
+        if not node.get("load_bearing"):
+            continue
+        weak = [str(r) for r in node.get("rests_on") or []
+                if state_by_id.get(str(r)) not in (None, "complete")]
+        if weak:
+            warnings.append(
+                f"decision {node.get('id')} is load-bearing and rests on partial "
+                f"evidence ({', '.join(weak)})"
+            )
+    return warnings
+
+
+def _validate_connections(case: dict) -> list:
+    warnings = []
+    conn = case.get("connections")
+    if conn is None:
+        return warnings
+    if not isinstance(conn, dict):
+        raise CaseError("connections must be an object")
+    related = conn.get("related")
+    if not isinstance(related, list) or not related:
+        raise CaseError("connections.related must list the other case or cases this one is linked to")
+    own = case["tenant"]["label"]
+    own_rank = VERDICT_RANK.get(
+        case["verdict"].get("code") if isinstance(case["verdict"], dict) else case["verdict"], 0)
+    for i, rel in enumerate(related):
+        where = f"connections.related[{i}]"
+        _need(rel, "entity", where)
+        tenant = _need(rel, "tenant", where)
+        label = _need(tenant, "label", f"{where}.tenant")
+        if label != own:
+            warnings.append(
+                f"{where} is in tenant {label!r}, this case is in {own!r}; IDs are not "
+                f"comparable across tenants, so the bridge must rest on IPs, "
+                f"fingerprints or names, never on entity or detection IDs"
+            )
+        verdict = rel.get("verdict")
+        if verdict is not None:
+            if verdict not in VERDICTS:
+                raise CaseError(f"{where}.verdict is {verdict!r}; use one of {', '.join(sorted(VERDICTS))}")
+            if VERDICT_RANK[verdict] > own_rank:
+                warnings.append(
+                    f"{where} is {verdict} but this case's verdict is milder; the verdict on a "
+                    f"connected case is the combined one, so a decision should say why it is "
+                    f"not the more severe"
+                )
+    bridge = conn.get("bridge")
+    if not isinstance(bridge, list) or not bridge:
+        raise CaseError("connections.bridge must list the facts that link the cases")
+    kinds = set()
+    for i, fact in enumerate(bridge):
+        where = f"connections.bridge[{i}]"
+        _need(fact, "fact", where)
+        kind = _need(fact, "kind", where)
+        if kind not in BRIDGE_KINDS:
+            raise CaseError(f"{where}.kind is {kind!r}; use one of {', '.join(sorted(BRIDGE_KINDS))}")
+        prov = fact.get("provenance")
+        if not isinstance(prov, list) or not prov:
+            raise CaseError(f"{where} cites no provenance; a bridge fact a reader cannot trace is an assertion")
+        if kind != "temporal":
+            kinds.add(kind)
+    if len(kinds) < 2:
+        raise CaseError(
+            "connections.bridge needs facts of at least two distinct non-temporal kinds "
+            "(infrastructure, identity, account, behavior). Time proximity alone does not "
+            "link two cases"
+        )
+    return warnings
+
+
+def _validate_leads(case: dict) -> list:
+    leads = case.get("leads")
+    if leads is None:
+        return []
+    if not isinstance(leads, list):
+        raise CaseError("leads must be a list")
+    seen = set()
+    for i, lead in enumerate(leads):
+        where = f"leads[{i}]"
+        lid = _need(lead, "id", where)
+        if lid in seen:
+            raise CaseError(f"{where}: duplicate lead id {lid!r}")
+        seen.add(lid)
+        _need(lead, "title", where)
+        _need(lead, "why_separated", where)
+        _need(lead, "would_link_if", where)
+        prov = lead.get("provenance")
+        if not isinstance(prov, list) or not prov:
+            raise CaseError(f"{where} cites no provenance")
+    return []
+
+
 def validate(case: dict) -> list:
     """Return a list of warnings; raise CaseError for anything unrenderable."""
     warnings = []
@@ -550,6 +730,9 @@ def validate(case: dict) -> list:
         )
 
     warnings.extend(_validate_decisions(case))
+    warnings.extend(_validate_completeness(case))
+    warnings.extend(_validate_connections(case))
+    warnings.extend(_validate_leads(case))
 
     diagram = case.get("diagram") or {}
     nodes = diagram.get("nodes") or []
@@ -1077,6 +1260,64 @@ def _coverage_block(rows: list) -> str:
             + "".join(trs) + "</table>")
 
 
+
+def _completeness_tag(c):
+    if not isinstance(c, dict) or c.get("state") not in COMPLETENESS:
+        return ""
+    label, colour = COMPLETENESS[c["state"]]
+    bits = [label]
+    if c.get("returned") is not None and c.get("total") is not None:
+        bits.append(f'{c["returned"]}/{c["total"]}')
+    elif c.get("returned") is not None:
+        bits.append(f'{c["returned"]} returned')
+    if c.get("reason"):
+        bits.append(str(c["reason"]).replace("_", " "))
+    tag = f'<span class="tag" style="background:{colour}">{html.escape(" · ".join(bits))}</span>'
+    if c.get("detail"):
+        tag += f'<br>{inline(c["detail"])}'
+    return tag
+
+
+def _connections_block(conn: dict) -> str:
+    out = []
+    if conn.get("basis"):
+        out.append(f"<p>{inline(conn['basis'])}</p>")
+    out.append(
+        "<table><tr><th>Related case</th><th>Tenant</th><th>Verdict</th><th>Reference</th></tr>"
+        + _rows(conn.get("related") or [], [
+            ("", lambda i: f'<strong>{inline(i.get("entity"))}</strong>'),
+            ("", lambda i: f'<code>{inline((i.get("tenant") or {}).get("label"))}</code>'),
+            ("", lambda i: html.escape(str(i.get("verdict") or ""))),
+            ("", lambda i: f'<code>{inline(i.get("reference"))}</code>' if i.get("reference") else ""),
+        ]) + "</table>"
+    )
+    out.append(
+        "<table><tr><th>Link</th><th>Shared fact</th><th>Provenance</th></tr>"
+        + _rows(conn.get("bridge") or [], [
+            ("", lambda i: html.escape(str(i.get("kind")))),
+            ("", lambda i: inline(i.get("fact"))),
+            ("", lambda i: ", ".join(f"<code>{inline(p)}</code>" for p in i.get("provenance") or [])),
+        ]) + "</table>"
+    )
+    return "\n".join(out)
+
+
+def _leads_block(leads: list) -> str:
+    return (
+        "<p>Seen during the investigation and deliberately <strong>not</strong> attached "
+        "to the chain above. They are excluded from the diagram and the headline figures.</p>"
+        "<table><tr><th>Lead</th><th>Why it is separate</th><th>What would link it</th>"
+        "<th>Provenance</th></tr>"
+        + _rows(leads, [
+            ("", lambda i: f'<strong>{inline(i.get("title"))}</strong>'
+                           + (f'<br>{inline(i.get("time"))}' if i.get("time") else "")),
+            ("", lambda i: inline(i.get("why_separated"))),
+            ("", lambda i: inline(i.get("would_link_if"))),
+            ("", lambda i: ", ".join(f"<code>{inline(p)}</code>" for p in i.get("provenance") or [])),
+        ]) + "</table>"
+    )
+
+
 def render(case: dict, warnings: list) -> str:
     entity = case["entity"]
     tenant = case["tenant"]
@@ -1192,12 +1433,16 @@ def render(case: dict, warnings: list) -> str:
         ("", lambda i: f'<code>{inline(i.get("provenance"))}</code>' if i.get("provenance") else ""),
     ])
 
-    evidence = _rows(case.get("evidence") or [], [
+    has_completeness = any(i.get("completeness") for i in case.get("evidence") or [])
+    evidence_cols = [
         ("", lambda i: f'<code>{inline(i.get("id"))}</code>' if i.get("id") else ""),
         ("", lambda i: inline(i.get("what"))),
         ("", lambda i: f'<code>{inline(i.get("source"))}</code>' if i.get("source") else ""),
         ("", lambda i: _grade_tag(i.get("grade"))),
-    ])
+    ]
+    if has_completeness:
+        evidence_cols.append(("", lambda i: _completeness_tag(i.get("completeness"))))
+    evidence = _rows(case.get("evidence") or [], evidence_cols)
 
     gaps = _rows(case.get("gaps") or [], [
         ("", lambda i: inline(i.get("question"))),
@@ -1261,6 +1506,10 @@ def render(case: dict, warnings: list) -> str:
             f"<table><tr>{identity_head}</tr>" + identities + "</table>"
         )))
 
+    if case.get("connections"):
+        body.append(_section("Why these cases belong together",
+                             _connections_block(case["connections"])))
+
     if case.get("composition"):
         body.append(_section("Why the composition matters", f"<p>{inline(case['composition'])}</p>"))
 
@@ -1284,6 +1533,9 @@ def render(case: dict, warnings: list) -> str:
             "<table><tr><th>Time</th><th>Event</th><th>Category</th>"
             "<th>Provenance</th><th>Weight</th></tr>" + timeline + "</table>"
         )))
+
+    if case.get("leads"):
+        body.append(_section("Leads kept separate", _leads_block(case["leads"])))
 
     if case.get("established"):
         body.append(_section("What is established", _claim_blocks(case["established"])))
@@ -1317,7 +1569,8 @@ def render(case: dict, warnings: list) -> str:
     if evidence:
         body.append(_section("Evidence and provenance", (
             "<table><tr><th>ID</th><th>What it shows</th><th>Source</th>"
-            "<th>Weight</th></tr>" + evidence + "</table>"
+            "<th>Weight</th>" + ("<th>Completeness</th>" if has_completeness else "")
+            + "</tr>" + evidence + "</table>"
         )))
 
     body.append(
