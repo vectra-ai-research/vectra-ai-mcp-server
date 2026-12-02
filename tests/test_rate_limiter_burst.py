@@ -34,3 +34,39 @@ async def test_after_the_burst_requests_are_paced_to_the_steady_rate():
 
 def test_burst_defaults_to_one_periods_worth():
     assert RateLimiter(5, 60).capacity == 5
+
+
+async def test_the_limiter_is_taken_after_the_access_token_and_just_before_sending():
+    """A slow token fetch must not let paced requests pile up behind it."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    from vectra_mcp_server.vectra_client import VectraClient
+
+    order = []
+
+    async def token():
+        order.append("token")
+        return "t"
+
+    async def limit():
+        order.append("limiter")
+
+    async def send(**_):
+        order.append("send")
+        return httpx.Response(200, json={})
+
+    client = VectraClient.__new__(VectraClient)
+    client._endpoint_limiters = {}
+    client.rate_limiter = SimpleNamespace(acquire=limit)
+    client.token_manager = SimpleNamespace(get_access_token=token)
+    client.config = SimpleNamespace(api_base_url="https://t.example/api/v3.5", base_url="https://t.example")
+    import logging
+    client.logger = logging.getLogger("test-order")
+    client.client = SimpleNamespace(request=send)
+
+    await client._make_request("GET", "hosts/")
+
+    assert order == ["token", "limiter", "send"]

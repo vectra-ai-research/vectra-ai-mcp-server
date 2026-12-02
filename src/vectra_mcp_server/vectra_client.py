@@ -296,10 +296,13 @@ class VectraClient:
                     method.upper(), endpoint.strip("/"), waited, limit.requests, limit.period,
                 )
 
-        await self.rate_limiter.acquire()
-
-        # Get access token
+        # Get the access token BEFORE taking a general-limiter token. A cold or
+        # refreshing token can take seconds; pacing first and fetching second let
+        # every waiting request leave together afterwards, defeating the limit.
         access_token = await self.token_manager.get_access_token()
+
+        # Pace immediately before sending, so Vectra sees the rate we intended.
+        await self.rate_limiter.acquire()
 
         # Build URL
         api_base = (

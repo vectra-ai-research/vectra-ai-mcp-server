@@ -118,7 +118,17 @@ async def run_client(args) -> int:
           f"test limiter: {args.client_rate} per 1s, burst {args.client_burst}")
     print(f"mode: client, {args.requests} requests released at once\n")
     codes = collections.Counter()
-    stamps = []
+    sent = []      # (t_sent, t_done, status) for every request that reached Vectra
+    real = client.client.request
+    t0 = time.monotonic()
+
+    async def traced(*a, **kw):
+        t_sent = time.monotonic() - t0
+        r = await real(*a, **kw)
+        sent.append((t_sent, time.monotonic() - t0, r.status_code))
+        return r
+
+    client.client.request = traced
 
     async def one():
         try:
@@ -128,16 +138,35 @@ async def run_client(args) -> int:
             codes[429] += 1
         except Exception as e:  # noqa: BLE001
             codes[type(e).__name__] += 1
-        stamps.append(time.monotonic())
+            errors[f"{type(e).__name__}: {e}"[:140]] += 1
 
-    t0 = time.monotonic()
+    errors = collections.Counter()
     await asyncio.gather(*(one() for _ in range(args.requests)))
     elapsed = time.monotonic() - t0
-    stamps.sort()
-    per_sec = collections.Counter(int(s - t0) for s in stamps)
     print(f"finished in {elapsed:.1f}s  ->  {args.requests / elapsed:.1f} requests/s overall")
-    print("completions per whole second:", dict(sorted(per_sec.items())))
     print("status codes:", dict(codes))
+    for msg, n in errors.items():
+        print(f"  error x{n}: {msg}")
+    print()
+
+    # Per whole second: how many left for Vectra, and what came back.
+    by_sec = collections.defaultdict(lambda: collections.Counter())
+    for t_sent, _, status in sent:
+        by_sec[int(t_sent)][status] += 1
+    print("second   left   200   429   peak-in-flight")
+    for sec in sorted(by_sec):
+        peak = 0
+        for t_sent, _, _ in sent:
+            if int(t_sent) == sec:
+                peak = max(peak, sum(1 for a, b, _ in sent if a <= t_sent < b))
+        c = by_sec[sec]
+        print(f"{sec:>6} {sum(c.values()):>6} {c[200]:>5} {c[429]:>5} {peak:>10}")
+    first_429 = min((t for t, _, st in sent if st == 429), default=None)
+    if first_429 is not None:
+        before = sum(1 for t, _, _ in sent if t <= first_429)
+        in_flight = sum(1 for a, b, _ in sent if a <= first_429 < b)
+        print(f"\nfirst 429 left at {first_429:.2f}s; {before} requests had left by then; "
+              f"{in_flight} were in flight")
     return 0
 
 
