@@ -815,7 +815,7 @@ wheels = [
 
 [[package]]
 name = "vectra-ai-mcp-server"
-version = "0.4.0rc1"
+version = "1.0.1rc1"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
