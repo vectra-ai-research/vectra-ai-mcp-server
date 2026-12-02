@@ -124,6 +124,7 @@ def _tenant_from_profile(
         request_timeout=profile.request_timeout,
         rate_limit_requests=profile.rate_limit_requests,
         rate_limit_period=profile.rate_limit_period,
+        rate_limit_burst=profile.rate_limit_burst,
         cache_ttl=profile.cache_ttl,
     )
 

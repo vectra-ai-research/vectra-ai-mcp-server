@@ -69,8 +69,9 @@ class VectraConfig(BaseSettings):
 
     # Request Configuration
     request_timeout: int = Field(default=30, alias="VECTRA_REQUEST_TIMEOUT")
-    rate_limit_requests: int = Field(default=100, alias="VECTRA_RATE_LIMIT_REQUESTS")
-    rate_limit_period: int = Field(default=60, alias="VECTRA_RATE_LIMIT_PERIOD")
+    rate_limit_requests: int = Field(default=8, alias="VECTRA_RATE_LIMIT_REQUESTS")
+    rate_limit_period: int = Field(default=1, alias="VECTRA_RATE_LIMIT_PERIOD")
+    rate_limit_burst: int = Field(default=20, alias="VECTRA_RATE_LIMIT_BURST")
 
     # Cache Configuration
     cache_ttl: int = Field(default=300, alias="VECTRA_CACHE_TTL")
@@ -146,8 +147,9 @@ class TenantConfig(BaseModel):
     api_version: str = "v3.5"
     oauth_token_url_override: Optional[str] = None
     request_timeout: int = 30
-    rate_limit_requests: int = 100
-    rate_limit_period: int = 60
+    rate_limit_requests: int = 8
+    rate_limit_period: int = 1
+    rate_limit_burst: int = 20
     cache_ttl: int = 300
 
     @field_validator("name")
@@ -193,6 +195,7 @@ def _tenant_config_from_vectra_config(cfg: VectraConfig) -> TenantConfig:
         request_timeout=cfg.request_timeout,
         rate_limit_requests=cfg.rate_limit_requests,
         rate_limit_period=cfg.rate_limit_period,
+        rate_limit_burst=cfg.rate_limit_burst,
         cache_ttl=cfg.cache_ttl,
     )
 
@@ -212,6 +215,7 @@ def _vectra_config_from_tenant(tenant: TenantConfig, legacy_cfg: Optional[Vectra
         VECTRA_REQUEST_TIMEOUT=tenant.request_timeout,
         VECTRA_RATE_LIMIT_REQUESTS=tenant.rate_limit_requests,
         VECTRA_RATE_LIMIT_PERIOD=tenant.rate_limit_period,
+        VECTRA_RATE_LIMIT_BURST=tenant.rate_limit_burst,
         VECTRA_CACHE_TTL=tenant.cache_ttl,
         LOG_LEVEL=legacy_cfg.log_level if legacy_cfg else os.environ.get("LOG_LEVEL", "INFO"),
         LOG_FORMAT=legacy_cfg.log_format if legacy_cfg else os.environ.get("LOG_FORMAT", "json"),
@@ -233,6 +237,7 @@ _TENANT_ENV_FIELDS = {
     "REQUEST_TIMEOUT": "request_timeout",
     "RATE_LIMIT_REQUESTS": "rate_limit_requests",
     "RATE_LIMIT_PERIOD": "rate_limit_period",
+    "RATE_LIMIT_BURST": "rate_limit_burst",
     "CACHE_TTL": "cache_ttl",
 }
 
@@ -251,7 +256,7 @@ def _apply_env_overrides(tenant_dict: dict) -> dict:
         value = os.environ.get(env_var)
         if value is not None:
             # Convert integer fields
-            if field_name in ("request_timeout", "rate_limit_requests", "rate_limit_period", "cache_ttl"):
+            if field_name in ("request_timeout", "rate_limit_requests", "rate_limit_period", "rate_limit_burst", "cache_ttl"):
                 value = int(value)
             tenant_dict[field_name] = value
             logger.debug("Env override %s applied for tenant '%s'", env_var, name)
@@ -346,6 +351,7 @@ class ServerConfiguration:
             VECTRA_REQUEST_TIMEOUT=tenant.request_timeout,
             VECTRA_RATE_LIMIT_REQUESTS=tenant.rate_limit_requests,
             VECTRA_RATE_LIMIT_PERIOD=tenant.rate_limit_period,
+        VECTRA_RATE_LIMIT_BURST=tenant.rate_limit_burst,
             VECTRA_CACHE_TTL=tenant.cache_ttl,
             LOG_LEVEL=self.log_level,
             LOG_FORMAT=self.log_format,

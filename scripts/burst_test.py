@@ -36,7 +36,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from vectra_mcp_server.profiles.resolver import ConfigurationError, resolve  # noqa: E402
-from vectra_mcp_server.vectra_client import USER_AGENT, VectraClient, VectraRateLimitError  # noqa: E402
+from vectra_mcp_server.vectra_client import USER_AGENT, RateLimiter, VectraClient, VectraRateLimitError  # noqa: E402
 
 ENDPOINT = "hosts/"
 PARAMS = {"size": "small", "page_size": 1}
@@ -57,6 +57,7 @@ async def raw_phase(client, tenant, rate: int, seconds: int):
     codes = collections.Counter()
     retry_after = []
     latencies = []
+    errors = collections.Counter()
 
     async def one():
         t0 = time.monotonic()
@@ -67,6 +68,7 @@ async def raw_phase(client, tenant, rate: int, seconds: int):
                 retry_after.append(r.headers["Retry-After"])
         except Exception as e:  # noqa: BLE001
             codes[type(e).__name__] += 1
+            errors[f"{type(e).__name__}: {e}"[:120]] += 1
         latencies.append(time.monotonic() - t0)
 
     start = time.monotonic()
@@ -75,6 +77,8 @@ async def raw_phase(client, tenant, rate: int, seconds: int):
         await asyncio.sleep(max(0, tick - time.monotonic()))
         await asyncio.gather(*(one() for _ in range(rate)))
     elapsed = time.monotonic() - start
+    for msg, n in errors.items():
+        print(f"        error x{n}: {msg}")
     return codes, retry_after, latencies, elapsed
 
 
@@ -105,12 +109,13 @@ async def run_raw(args) -> int:
 
 
 async def run_client(args) -> int:
-    os.environ.setdefault("VECTRA_RATE_LIMIT_REQUESTS", "15")
-    os.environ.setdefault("VECTRA_RATE_LIMIT_PERIOD", "1")
     client, tenant, res = build_client(args.profile)
     cfg = client.config
+    # A saved profile can carry its own limits, so set the limiter explicitly.
+    client.rate_limiter = RateLimiter(args.client_rate, 1, burst=args.client_burst)
     print(f"profile: {res.profile_name or '(environment)'}  tenant: {tenant.base_url}")
-    print(f"limiter: {cfg.rate_limit_requests} per {cfg.rate_limit_period}s")
+    print(f"configured: {cfg.rate_limit_requests} per {cfg.rate_limit_period}s; "
+          f"test limiter: {args.client_rate} per 1s, burst {args.client_burst}")
     print(f"mode: client, {args.requests} requests released at once\n")
     codes = collections.Counter()
     stamps = []
@@ -140,10 +145,12 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--profile")
     ap.add_argument("--mode", choices=("raw", "client"), default="raw")
-    ap.add_argument("--rates", type=int, nargs="+", default=[10, 15, 20, 30])
+    ap.add_argument("--rates", type=int, nargs="+", default=[5, 8, 12, 20])
     ap.add_argument("--seconds", type=int, default=5)
     ap.add_argument("--pause", type=int, default=10, help="seconds to rest between rates")
     ap.add_argument("--requests", type=int, default=100)
+    ap.add_argument("--client-rate", type=int, default=8, help="limiter rate for client mode")
+    ap.add_argument("--client-burst", type=int, default=20, help="limiter burst for client mode")
     args = ap.parse_args()
     try:
         return asyncio.run(run_raw(args) if args.mode == "raw" else run_client(args))

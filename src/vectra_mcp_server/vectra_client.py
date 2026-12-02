@@ -163,12 +163,18 @@ class TokenManager:
 
 
 class RateLimiter:
-    """Token bucket rate limiter."""
+    """Token bucket rate limiter.
+
+    Refills at `requests_per_period` per `period` seconds and holds at most
+    `burst` tokens (default: one period's worth). Vectra's v3.5 limit is 8 a
+    second with a burst of 20, so the two are separate numbers.
+    """
     
-    def __init__(self, requests_per_period: int, period: int):
+    def __init__(self, requests_per_period: int, period: int, burst: Optional[int] = None):
         self.requests_per_period = requests_per_period
         self.period = period
-        self.tokens = requests_per_period
+        self.capacity = max(int(burst or requests_per_period), 1)
+        self.tokens = self.capacity
         self.last_update = time.time()
         self._lock = asyncio.Lock()
     
@@ -180,7 +186,7 @@ class RateLimiter:
             
             # Add tokens based on time passed
             self.tokens = min(
-                self.requests_per_period,
+                self.capacity,
                 self.tokens + (time_passed * self.requests_per_period / self.period)
             )
             self.last_update = now
@@ -189,7 +195,11 @@ class RateLimiter:
                 # Calculate wait time
                 wait_time = (1 - self.tokens) * self.period / self.requests_per_period
                 await asyncio.sleep(wait_time)
+                # The token we waited for is spent. Restart the clock from now:
+                # leaving it at the pre-sleep time credited the slept interval
+                # again on the next call and doubled the effective rate.
                 self.tokens = 0
+                self.last_update = time.time()
             else:
                 self.tokens -= 1
 
@@ -211,7 +221,8 @@ class VectraClient:
         # Initialize rate limiter
         self.rate_limiter = RateLimiter(
             requests_per_period=config.rate_limit_requests,
-            period=config.rate_limit_period
+            period=config.rate_limit_period,
+            burst=getattr(config, "rate_limit_burst", None),
         )
 
         # Endpoints Vectra limits more tightly than the general limiter above.
