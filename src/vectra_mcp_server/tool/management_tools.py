@@ -169,19 +169,21 @@ class ManagementMCPTools(BaseMCPTools):
         ] = None,
         limit: Annotated[
             int, 
-            Field(description="Maximum number of users to return. Defaults to 1000", ge=1, le=1000)
-        ] = 1000
+            Field(description="Maximum number of users to return. Defaults to 50; raise it (up to 1000) when you need more. The response states the total so you can tell when it was cut short.", ge=1, le=1000)
+        ] = 50
     ) -> str:
         """
         List users in the Vectra platform.
+
+        Returns up to `limit` users (default 50) and the total that match, so
+        a large tenant does not flood the response. Filter by role, email or
+        last login to narrow it.
         
         Returns:
             str: JSON string with list of users.
         """
 
         try:
-            all_users = await self.client.get_users()
-
             search_params = {}
             if limit:
                 search_params['page_size'] = limit
@@ -201,22 +203,24 @@ class ManagementMCPTools(BaseMCPTools):
             if email:
                 search_params['email'] = email
 
-            if search_params:
-                all_users = await self.client.get_users(**search_params)
-            else:
-                all_users = await self.client.get_users()
+            all_users = await self.client.get_users(**search_params)
 
             # Extract user list from response
             user_list = all_users.get('results', [])
             if not user_list:
                 return "No users found."
-            
-            # Get user count
-            user_count = len(user_list)
 
-            # Return formatted JSON response
-            return json.dumps({"user_count": user_count, "user_list": user_list}, indent=2)
-            
+            total = all_users.get('count', len(user_list))
+            user_list = user_list[:limit]
+            user_count = len(user_list)
+            response = {"user_count": user_count, "total_matching": total, "user_list": user_list}
+            if total > user_count:
+                response["note"] = (
+                    f"Showing {user_count} of {total} users. Raise limit or filter by role, "
+                    "email or last_login_after to see the rest."
+                )
+            return json.dumps(response, indent=2)
+
         except Exception as e:
             raise Exception(f"Failed to list users : {str(e)}")
 
@@ -256,6 +260,23 @@ class ManagementMCPTools(BaseMCPTools):
         except Exception as e:
             raise Exception(f"Failed to list triage rules: {str(e)}")
 
+    #: Members listed per group when include_members is set.
+    _MEMBER_PREVIEW = 100
+
+    @classmethod
+    def _shape_group(cls, group: dict, include_members: bool) -> dict:
+        """Report member_count always; keep the member list only on request."""
+        group = dict(group)
+        members = group.get("members")
+        if isinstance(members, list):
+            group["member_count"] = len(members)
+            if not include_members:
+                group.pop("members")
+            elif len(members) > cls._MEMBER_PREVIEW:
+                group["members"] = members[: cls._MEMBER_PREVIEW]
+                group["members_truncated"] = True
+        return group
+
     async def list_groups(
         self,
         group_type: Annotated[
@@ -266,9 +287,26 @@ class ManagementMCPTools(BaseMCPTools):
             str | None,
             Field(description="Filter by group name (partial match supported).")
         ] = None,
+        limit: Annotated[
+            int,
+            Field(description="Maximum number of groups to return. Defaults to 50. The response states the total so you can tell when it was cut short.", ge=1, le=500)
+        ] = 50,
+        include_members: Annotated[
+            bool,
+            Field(description=(
+                "Include each group's member list. Off by default: a host group can hold "
+                "thousands of members, which is most of the response. Every group always "
+                "carries member_count. When on, each list is cut at 100 and flagged "
+                "members_truncated."
+            ))
+        ] = False,
     ) -> str:
         """
         List groups configured in the Vectra platform.
+
+        Member lists are left out unless include_members is set; each group
+        still reports member_count. Use that to find a group, then ask for its
+        members only when you need them.
 
         Each group in the response includes the triage rules it is attached to,
         making it easy to identify which groups are already wired to authorization rules.
@@ -288,6 +326,7 @@ class ManagementMCPTools(BaseMCPTools):
                 params["type"] = group_type
             if name:
                 params["name"] = name
+            params["page_size"] = limit
 
             groups_response = await self.client.get_groups(**params)
             groups = groups_response.get("results", [])
@@ -295,7 +334,16 @@ class ManagementMCPTools(BaseMCPTools):
             if not groups:
                 return "No groups found matching the specified criteria."
 
-            return json.dumps({"group_count": len(groups), "groups": groups}, indent=2)
+            total = groups_response.get("count", len(groups))
+            groups = [self._shape_group(g, include_members) for g in groups[:limit]]
+
+            response = {"group_count": len(groups), "total_matching": total, "groups": groups}
+            if total > len(groups):
+                response["note"] = (
+                    f"Showing {len(groups)} of {total} groups. Raise limit or filter by "
+                    "group_type or name to see the rest."
+                )
+            return json.dumps(response, indent=2)
 
         except Exception as e:
             raise Exception(f"Failed to list groups: {str(e)}")
