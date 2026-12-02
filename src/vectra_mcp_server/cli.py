@@ -386,7 +386,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("name")
     p_add.add_argument("--base-url", help="tenant URL; prompted for if omitted")
     p_add.add_argument("--client-id", help="API client ID; prompted for if omitted")
-    p_add.add_argument("--api-version", default="v3.4")
+    p_add.add_argument("--api-version", default="v3.5")
     p_add.add_argument(
         "--secret-stdin",
         action="store_true",

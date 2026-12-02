@@ -30,7 +30,7 @@ tenants:
     client_id: "<prod-client-id>"
     client_secret: "<prod-client-secret>"
     # Optional per-tenant overrides (defaults shown):
-    # api_version: v3.4
+    # api_version: v3.5
     # request_timeout: 30
     # rate_limit_requests: 100
     # rate_limit_period: 60

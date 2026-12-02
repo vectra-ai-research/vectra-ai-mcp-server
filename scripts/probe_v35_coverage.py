@@ -2,7 +2,7 @@
 """Which endpoints this server calls exist on v3.5 on THIS tenant?
 
 The contract spec in this repo's history documented only 12 v3.5 paths (against
-76 on v3.4), which is why the server defaults to v3.4 and pins individual calls
+76 on v3.4), which is why the server used to default to v3.4 (it now defaults to v3.5)
 to v3.5. Now that v3.5 is GA that may be out of date. This answers it live,
 per endpoint, instead of trusting a spec.
 

@@ -24,12 +24,9 @@ logger = logging.getLogger(__name__)
 # Shared validators
 # ---------------------------------------------------------------------------
 
-# v3.5 is opt-in, not the default. It documents 12 paths against v3.4's 76 and
-# has no accounts / groups / rules / assignments / health, and only
-# entities/{id} rather than the entities list -- so making it the server-wide
-# default would break most tools. Calls that need a v3.5-only capability pin
-# themselves via _make_request(api_version="v3.5").
-_SUPPORTED_API_VERSIONS = ["v3", "v3.1", "v3.2", "v3.3", "v3.4", "v3.5"]
+# The server targets API v3.5.
+_SUPPORTED_API_VERSIONS = ["v3.5"]
+_LEGACY_API_VERSIONS = ("v3", "v3.1", "v3.2", "v3.3", "v3.4")
 _VALID_LOG_LEVELS = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 _VALID_LOG_FORMATS = ["json", "text"]
 # Tenant names must be safe for MCP tool name prefixes (alphanumeric + underscore, 1-20 chars)
@@ -47,6 +44,10 @@ def _validate_base_url(v: str) -> str:
 
 
 def _validate_api_version(v: str) -> str:
+    # Older .env files and saved profiles name v3.4 (the former default).
+    # Move them forward rather than refuse to start.
+    if v in _LEGACY_API_VERSIONS:
+        return "v3.5"
     if v not in _SUPPORTED_API_VERSIONS:
         raise ValueError(f"Unsupported API version: {v}. Supported versions: {_SUPPORTED_API_VERSIONS}")
     return v
@@ -63,7 +64,7 @@ class VectraConfig(BaseSettings):
     base_url: str = Field(alias="VECTRA_BASE_URL")
     client_id: str = Field(alias="VECTRA_CLIENT_ID")
     client_secret: str = Field(alias="VECTRA_CLIENT_SECRET")
-    api_version: str = Field(default="v3.4", alias="VECTRA_API_VERSION")
+    api_version: str = Field(default="v3.5", alias="VECTRA_API_VERSION")
     oauth_token_url_override: Optional[str] = Field(default=None, alias="VECTRA_OAUTH_TOKEN_URL")
 
     # Request Configuration
@@ -142,7 +143,7 @@ class TenantConfig(BaseModel):
     base_url: str
     client_id: str
     client_secret: str
-    api_version: str = "v3.4"
+    api_version: str = "v3.5"
     oauth_token_url_override: Optional[str] = None
     request_timeout: int = 30
     rate_limit_requests: int = 100

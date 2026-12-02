@@ -9,7 +9,7 @@ Shape on disk
     profiles:
       acme:
         base_url: https://acme.vectra.ai
-        api_version: v3.4
+        api_version: v3.5
         credential_ref: vectra-mcp/acme
 
 YAML rather than TOML or JSON because the repo already depends on ``pyyaml``
@@ -93,7 +93,7 @@ class Profile(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     base_url: str
-    api_version: str = "v3.4"
+    api_version: str = "v3.5"
     credential_ref: Optional[str] = Field(
         default=None,
         description="Pointer into the OS keychain, e.g. 'vectra-mcp/acme'. "

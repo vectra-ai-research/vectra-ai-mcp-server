@@ -261,10 +261,7 @@ class VectraClient:
 
         Args:
             api_version: Override the configured API version for this call only,
-                e.g. "v3.5". Used where a capability exists on one version and
-                not another -- v3.5 documents 12 paths against v3.4's 76 and has
-                no accounts/groups/rules/assignments/health, so the server stays
-                on v3.4 by default and pins individual calls forward.
+                e.g. "v3.5". Defaults to the configured version (v3.5).
         """
         # The endpoint's own limit comes first: waiting for it should not hold a
         # slot in the general limiter.
@@ -298,7 +295,6 @@ class VectraClient:
             self.config.api_base_url if api_version is None
             else f"{self.config.base_url}/api/{api_version}"
         )
-        url = urljoin(api_base + "/", endpoint.lstrip("/"))
         
         # Prepare headers
         headers = {

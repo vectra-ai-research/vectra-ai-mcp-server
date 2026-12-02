@@ -58,7 +58,7 @@ def make_client(responses=None):
     client.rate_limiter = SimpleNamespace(acquire=AsyncMock())
     client.token_manager = SimpleNamespace(get_access_token=AsyncMock(return_value="token"))
     client.config = SimpleNamespace(
-        api_base_url="https://tenant.example/api/v3.4", base_url="https://tenant.example"
+        api_base_url="https://tenant.example/api/v3.5", base_url="https://tenant.example"
     )
     client.logger = logging.getLogger("test-pacing")
     client.client = SimpleNamespace(request=AsyncMock(side_effect=responses or (lambda **_: ok())))

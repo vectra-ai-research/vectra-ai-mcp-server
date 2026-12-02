@@ -194,7 +194,7 @@ class EntityMCPTools(BaseMCPTools):
             If an error occurs during the request, raises an exception with the error message.
         """
         try:
-            # Fetch account details using the v3.4 accounts API endpoint
+            # Fetch account details using the accounts API endpoint
             account_details = await self.client.get_account(
                 account_id=account_id,
                 fields=fields,

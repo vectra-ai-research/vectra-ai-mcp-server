@@ -114,7 +114,7 @@ def test_bearer_token_without_a_header_name_is_still_caught():
 # ---------------------------------------------------------------- shape
 
 def test_redact_is_a_no_op_on_clean_text():
-    clean = "Making GET request to https://x.vectra.ai/api/v3.4/detections"
+    clean = "Making GET request to https://x.vectra.ai/api/v3.5/detections"
     assert redact(clean) == clean
 
 
