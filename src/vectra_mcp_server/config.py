@@ -71,7 +71,7 @@ class VectraConfig(BaseSettings):
     request_timeout: int = Field(default=30, alias="VECTRA_REQUEST_TIMEOUT")
     rate_limit_requests: int = Field(default=8, alias="VECTRA_RATE_LIMIT_REQUESTS")
     rate_limit_period: int = Field(default=1, alias="VECTRA_RATE_LIMIT_PERIOD")
-    rate_limit_burst: int = Field(default=20, alias="VECTRA_RATE_LIMIT_BURST")
+    rate_limit_burst: int = Field(default=10, alias="VECTRA_RATE_LIMIT_BURST")
 
     # Cache Configuration
     cache_ttl: int = Field(default=300, alias="VECTRA_CACHE_TTL")
@@ -149,7 +149,7 @@ class TenantConfig(BaseModel):
     request_timeout: int = 30
     rate_limit_requests: int = 8
     rate_limit_period: int = 1
-    rate_limit_burst: int = 20
+    rate_limit_burst: int = 10
     cache_ttl: int = 300
 
     @field_validator("name")

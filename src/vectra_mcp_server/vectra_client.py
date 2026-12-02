@@ -38,6 +38,11 @@ from .utils.logging import get_logger
 #:     __init__.py), which usefully separates development traffic from customers.
 USER_AGENT = f"VectraMCPServer/{__version__}"
 
+#: Seconds to wait before the single retry of a 429 on a general endpoint when
+#: Vectra sends no Retry-After. A 429 means the request was rejected unprocessed,
+#: so retrying is safe for any method.
+GENERAL_429_BACKOFF = 1.0
+
 
 class VectraAPIError(Exception):
     """Custom exception for Vectra API errors."""
@@ -266,7 +271,8 @@ class VectraClient:
         params: Optional[Dict[str, Any]] = None,
         data: Optional[Dict[str, Any]] = None,
         json_data: Optional[Dict[str, Any]] = None,
-        api_version: Optional[str] = None
+        api_version: Optional[str] = None,
+        _retried_429: bool = False,
     ) -> Dict[str, Any]:
         """Make authenticated HTTP request to Vectra API.
 
@@ -359,6 +365,18 @@ class VectraClient:
                 if endpoint_limiter is not None:
                     retry_after = retry_after or math.ceil(endpoint_limiter.limit.period)
                     endpoint_limiter.penalize(retry_after)
+                if endpoint_limiter is None and not _retried_429:
+                    # One retry for the general limit. Endpoints with their own
+                    # pacing (Investigate submit) report to the caller instead.
+                    wait = float(retry_after) if retry_after else GENERAL_429_BACKOFF
+                    self.logger.warning(
+                        "429 on %s /%s; retrying once after %.1fs", method.upper(), endpoint.strip("/"), wait
+                    )
+                    await asyncio.sleep(wait)
+                    return await self._make_request(
+                        method, endpoint, params=params, data=data, json_data=json_data,
+                        api_version=api_version, _retried_429=True,
+                    )
                 message = "Rate limit exceeded"
                 if retry_after:
                     message += f"; retry after {retry_after} seconds"

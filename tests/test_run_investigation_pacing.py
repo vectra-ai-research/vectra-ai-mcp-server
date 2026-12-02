@@ -131,12 +131,40 @@ async def test_polling_and_discovery_are_never_paced():
     assert client.client.request.await_count == 60
 
 
-async def test_a_429_on_an_unpaced_endpoint_keeps_its_old_shape():
-    client, _ = make_client([httpx.Response(429)])
+async def test_a_429_on_an_unpaced_endpoint_is_retried_once_then_keeps_its_old_shape(monkeypatch):
+    monkeypatch.setattr("vectra_mcp_server.vectra_client.GENERAL_429_BACKOFF", 0)
+    client, _ = make_client([httpx.Response(429), httpx.Response(429)])
     with pytest.raises(VectraRateLimitError) as caught:
         await client._make_request("GET", "detections")
     assert str(caught.value) == "Rate limit exceeded"
     assert caught.value.retry_after is None
+    assert client.client.request.await_count == 2
+
+
+async def test_an_unpaced_429_that_clears_on_retry_succeeds(monkeypatch):
+    monkeypatch.setattr("vectra_mcp_server.vectra_client.GENERAL_429_BACKOFF", 0)
+    client, _ = make_client([httpx.Response(429), httpx.Response(200, json={"results": []})])
+    assert await client._make_request("GET", "detections") == {"results": []}
+    assert client.client.request.await_count == 2
+
+
+async def test_the_retry_honors_retry_after(monkeypatch):
+    slept = []
+
+    async def fake_sleep(seconds):
+        slept.append(seconds)
+
+    monkeypatch.setattr("vectra_mcp_server.vectra_client.asyncio.sleep", fake_sleep)
+    client, _ = make_client([httpx.Response(429, headers={"Retry-After": "3"}), httpx.Response(200, json={})])
+    await client._make_request("GET", "detections")
+    assert slept == [3.0]
+
+
+async def test_investigation_submit_is_never_retried_by_the_general_path():
+    client, _ = make_client([httpx.Response(429, headers={"Retry-After": "17"}), ok()])
+    with pytest.raises(VectraRateLimitError):
+        await client.create_investigation(QUERY)
+    assert client.client.request.await_count == 1
 
 
 # --- the tool ------------------------------------------------------------

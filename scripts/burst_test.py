@@ -179,7 +179,7 @@ def main() -> int:
     ap.add_argument("--pause", type=int, default=10, help="seconds to rest between rates")
     ap.add_argument("--requests", type=int, default=100)
     ap.add_argument("--client-rate", type=int, default=8, help="limiter rate for client mode")
-    ap.add_argument("--client-burst", type=int, default=20, help="limiter burst for client mode")
+    ap.add_argument("--client-burst", type=int, default=10, help="limiter burst for client mode")
     args = ap.parse_args()
     try:
         return asyncio.run(run_raw(args) if args.mode == "raw" else run_client(args))

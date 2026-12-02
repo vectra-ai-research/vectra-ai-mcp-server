@@ -34,7 +34,7 @@ tenants:
     # request_timeout: 30
     # rate_limit_requests: 8
     # rate_limit_period: 1
-    # rate_limit_burst: 20
+    # rate_limit_burst: 10
     # cache_ttl: 300
 
   - name: staging

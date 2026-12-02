@@ -103,7 +103,7 @@ class Profile(BaseModel):
     request_timeout: int = 30
     rate_limit_requests: int = 8
     rate_limit_period: int = 1
-    rate_limit_burst: int = 20
+    rate_limit_burst: int = 10
     cache_ttl: int = 300
 
     @field_validator("base_url")

@@ -1,4 +1,4 @@
-"""The general limiter: 8 a second steady, burst of 20 (Vectra's v3.5 default)."""
+"""The general limiter: 8 a second steady. Vectra allows a burst of 20; we default to 10."""
 
 import time
 
@@ -8,9 +8,9 @@ from vectra_mcp_server.vectra_client import RateLimiter
 
 def test_defaults_match_vectras_v35_limit():
     f = VectraConfig.model_fields
-    assert (f["rate_limit_requests"].default, f["rate_limit_period"].default, f["rate_limit_burst"].default) == (8, 1, 20)
+    assert (f["rate_limit_requests"].default, f["rate_limit_period"].default, f["rate_limit_burst"].default) == (8, 1, 10)
     t = TenantConfig.model_fields
-    assert (t["rate_limit_requests"].default, t["rate_limit_period"].default, t["rate_limit_burst"].default) == (8, 1, 20)
+    assert (t["rate_limit_requests"].default, t["rate_limit_period"].default, t["rate_limit_burst"].default) == (8, 1, 10)
 
 
 async def test_a_burst_of_twenty_is_not_delayed():
