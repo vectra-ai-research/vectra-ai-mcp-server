@@ -24,7 +24,7 @@ import tempfile
 import threading
 import time
 
-IMAGE = os.environ.get("IMAGE", "vectra-ai-mcp-server:1.1.0-rc.1")
+IMAGE = os.environ.get("IMAGE", "vectra-ai-mcp-server:1.1.0-rc.2")
 CALL_TIMEOUT = 90
 
 

@@ -1,13 +1,14 @@
 # Changelog
 
-## 1.1.0-rc.1
+## 1.1.0-rc.2
+
+Supersedes 1.1.0-rc.1, which was published before the sign-in retry and the image build fix below. Everything listed under 1.1.0-rc.2 is in this release.
 
 ### Added
 - Investigate submission pacing: `run_investigation` paces submissions at up to 5 per minute. If a slot is within 45 seconds the server waits, otherwise it returns `rate_limited: true` with `retry_after_seconds` and `source`.
 - General request pacing for Vectra API calls, with one automatic retry on a 429.
 - New tools: `list_hosts`, `list_investigation_tables`, `list_investigation_schemas`, `get_table_schema`.
 - `list_groups` parameters `limit` (default 50) and `include_members`; `list_platform_users` parameter `limit` (default 50). Both report `total_matching`.
-
 - Sign-in (OAuth token) requests that Vectra rejects for rate are retried once after the wait Vectra gives. If they are still refused, the call fails fast with the number of seconds to wait, and no further token requests are sent until that time has passed.
 
 ### Changed
