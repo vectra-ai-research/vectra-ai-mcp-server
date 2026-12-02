@@ -58,22 +58,58 @@ DESTRUCTIVE = ToolAnnotations(
 )
 
 
-#: Values the detections API accepts for `fields` / `exclude_fields`. Passing
+#: Values the v3.5 detections API accepts for `fields` / `exclude_fields`. Passing
 #: anything outside this set makes the API reject the whole parameter, and the
 #: call comes back **empty rather than erroring** — a silent empty queue.
 #: Learned the hard way: `process_context_data` looks like a field on the
 #: response (it is) but is not in the enum, and defaulting to it emptied both
 #: detection-listing tools against a 162-detection queue.
 DETECTION_FIELD_NAMES = frozenset({
-    "id", "assigned_to", "assigned_date", "certainty", "created_timestamp",
-    "custom_detection", "data_source", "description", "detection",
-    "detection_category", "detection_type", "detection_url", "groups",
-    "filtered_by_rule", "filtered_by_ai", "filtered_by_user",
-    "first_timestamp", "grouped_details", "last_timestamp", "is_custom_model",
-    "is_marked_custom", "is_targeting_key_asset", "is_triaged", "note",
-    "notes", "note_modified_by", "note_modified_timestamp", "reason",
-    "sensor", "sensor_name", "src_account", "src_host", "src_ip", "state",
-    "summary", "tags", "threat", "triage_rule_id", "type", "url",
+    "api_url",
+    "id",
+    "url",
+    "detection_type",
+    "category",
+    "entity_id",
+    "entity_type",
+    "created_timestamp",
+    "first_timestamp",
+    "last_timestamp",
+    "state",
+    "certainty",
+    "threat",
+    "unresolved_priority",
+    "is_prioritized",
+    "investigation_status",
+    "external_reference_id",
+    "data_source",
+    "description",
+    "triage_rule_id",
+    "is_marked_custom",
+    "custom_detection",
+    "notes",
+    "note",
+    "note_modified_by",
+    "note_modified_timestamp",
+    "sensor",
+    "sensor_name",
+    "tags",
+    "filtered_by_ai",
+    "filtered_by_rule",
+    "filtered_by_user",
+    "src_ip",
+    "reason",
+    "detection_url",
+    "assigned_to",
+    "assigned_date",
+    "src_account",
+    "src_host",
+    "groups",
+    "is_triaged",
+    "type",
+    "investigation_pivot_link",
+    "src_groups",
+    "dst_groups",
 })
 
 

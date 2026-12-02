@@ -96,20 +96,17 @@ class DetectionMCPTools(BaseMCPTools):
             str | None,
             Field(description=(
                 "Comma-separated fields to omit from each detection. Defaults to "
-                "'grouped_details', which repeats one payload per occurrence and is "
-                "typically the largest single field (~7KB of a ~15-20KB detection). "
-                "Pass None to return every field. Values must be from the API's "
+                "None (nothing omitted). Values must be from the API's "
                 "accepted set — an unrecognised name makes the API reject the "
                 "parameter and return nothing. Use get_detection_details for the "
                 "full object on a single detection."
             ))
-        ] = "grouped_details"
+        ] = None
     )-> str:
         """
         List detections WITH DETAIL for a small, already-identified set of detections.
 
-        `grouped_details` is excluded by default (see exclude_fields), which
-        roughly halves a typical detection. Even so, start with
+        Use exclude_fields to trim large fields. Start with
         list_detection_ids or list_detections_with_basic_info for a broad or
         exploratory pull and narrow with filters before calling this.
 
@@ -141,6 +138,7 @@ class DetectionMCPTools(BaseMCPTools):
             search_params["last_timestamp_lte"] = end_date.isoformat()
 
         search_params["auto_paginate"] = True  # Enable auto-pagination
+        search_params["size"] = "detailed"  # v3.5 returns a minimal record by default
         
         detections_response = await self.client.get_detections(**search_params)
         detections = detections_response.get("results", [])
@@ -376,13 +374,10 @@ class DetectionMCPTools(BaseMCPTools):
             str | None,
             Field(description=(
                 "Comma-separated fields to omit from the API response. Defaults to "
-                "'grouped_details'. This tool already trims to a compact summary, so "
-                "excluding it server-side saves transfer rather than changing the "
-                "output. Values must be from the API's accepted set — an "
-                "unrecognised name makes the API reject the parameter and return "
-                "nothing. Pass None to fetch everything."
+                "None. Values must be from the API's accepted set; an "
+                "unrecognised name makes the API reject the parameter."
             ))
-        ] = "grouped_details"
+        ] = None
     )-> str:
         """
         List detections with a compact per-detection summary (id, name, category,
@@ -418,6 +413,7 @@ class DetectionMCPTools(BaseMCPTools):
             search_params["last_timestamp_lte"] = end_date.isoformat()
 
         search_params["auto_paginate"] = True  # Enable auto-pagination
+        search_params["size"] = "regular"
         
         detections_response = await self.client.get_detections(**search_params)
         detections = detections_response.get("results", [])
@@ -429,9 +425,9 @@ class DetectionMCPTools(BaseMCPTools):
         detection_list = [
                 {
                     'id': dets['id'], 
-                    'name': dets['detection'],
-                    'detection_category': dets['detection_category'],
-                    'last_timestamp': dets['last_timestamp'],
+                    'name': dets.get('detection_type') or dets.get('detection'),
+                    'detection_category': dets.get('category') or dets.get('detection_category'),
+                    'last_timestamp': dets.get('last_timestamp'),
                     'is_triaged': dets.get('is_triaged'),
                     'state': dets.get('state', 'unknown'),
                     'entity_type': dets.get('type', 'unknown')
@@ -469,13 +465,13 @@ class DetectionMCPTools(BaseMCPTools):
             
             detection_summary = {
                 "id": detection.get("id"),
-                "name": detection.get("detection"),
-                "category": detection.get("detection_category", detection.get("category")),
+                "name": detection.get("detection_type") or detection.get("detection"),
+                "category": detection.get("category") or detection.get("detection_category"),
                 "last_timestamp": detection.get("last_timestamp"),
                 "is_triaged": detection.get("is_triaged"),
                 "state": detection.get("state", "unknown"),
                 "entity_type": detection.get("type", "unknown"),
-                "detection_summary": detection.get("summary", "No summary available"),
+                "detection_summary": detection.get("summary") or detection.get("description") or "No summary available",
             }
             
             return json.dumps(detection_summary, indent=2)

@@ -241,9 +241,9 @@ class EntityMCPTools(BaseMCPTools):
                 {
                     'name': entity['name'],
                     'id': entity['id'], 
-                    'type': entity['type'],
-                    'last_detection_timestamp': entity['last_detection_timestamp'],
-                    'is_prioritized': entity['is_prioritized'],
+                    'type': entity.get('type'),
+                    'last_detection_timestamp': entity.get('last_detection_timestamp'),
+                    'is_prioritized': entity.get('is_prioritized'),
                     'urgency_score': entity.get('urgency_score', 0),  # Default to 0 if not available
                     'state': entity.get('state', 'unknown'),
                     'ip': entity.get('ip', 'N/A'),  # Include IP if available

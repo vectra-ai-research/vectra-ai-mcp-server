@@ -27,7 +27,7 @@ from vectra_mcp_server.tool.entity_tools import EntityMCPTools
 #: it made the API reject the whole parameter and return an empty list against
 #: a 162-detection queue. Silent, and the same failure shape this module exists
 #: to prevent.
-HEAVY = {"grouped_details"}
+HEAVY = set()  # v3.5 has no default exclusion; grouped_details is not a v3.5 field
 
 
 @pytest.fixture
@@ -42,16 +42,14 @@ def client():
 # Over-fetching
 # ---------------------------------------------------------------------------
 
-async def test_details_excludes_heavy_fields_by_default(client):
+async def test_details_sends_no_exclusion_by_default(client):
     await DetectionMCPTools(None, client).list_detections_with_details()
-    sent = client.get_detections.await_args.kwargs
-    assert set(sent["exclude_fields"].split(",")) == HEAVY
+    assert "exclude_fields" not in client.get_detections.await_args.kwargs
 
 
-async def test_basic_info_excludes_heavy_fields_by_default(client):
+async def test_basic_info_sends_no_exclusion_by_default(client):
     await DetectionMCPTools(None, client).list_detections_with_basic_info()
-    sent = client.get_detections.await_args.kwargs
-    assert set(sent["exclude_fields"].split(",")) == HEAVY
+    assert "exclude_fields" not in client.get_detections.await_args.kwargs
 
 
 async def test_exclusion_is_overridable(client):
@@ -69,7 +67,9 @@ async def test_default_exclusions_are_all_accepted_by_the_api(client):
     tools = DetectionMCPTools(None, client)
     for fn in (tools.list_detections_with_details, tools.list_detections_with_basic_info):
         default = inspect.signature(fn).parameters["exclude_fields"].default
-        for name in default.split(","):
+        for name in (default or "").split(","):
+            if not name.strip():
+                continue
             assert name.strip() in DETECTION_FIELD_NAMES, (
                 f"{fn.__name__} defaults to excluding '{name.strip()}', which the "
                 f"detections API does not accept — the call will return empty"
@@ -89,7 +89,7 @@ async def test_process_context_data_is_not_excludable(client):
     """It appears on the response but is absent from the enum — the exact trap."""
     from vectra_mcp_server.tool.base import DETECTION_FIELD_NAMES
     assert "process_context_data" not in DETECTION_FIELD_NAMES
-    assert "grouped_details" in DETECTION_FIELD_NAMES
+    assert "grouped_details" not in DETECTION_FIELD_NAMES  # a v3.4 field, rejected by v3.5
 
 
 async def test_details_limit_defaults_low(client):

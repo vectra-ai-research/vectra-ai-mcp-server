@@ -454,7 +454,11 @@ class VectraClient:
                     
             except Exception as e:
                 self.logger.error(f"Error during pagination at page {pages_fetched + 1}: {e}")
-                # Return what we have so far
+                if pages_fetched == 0:
+                    # Nothing fetched: an empty list here would read as "no
+                    # results" when the request actually failed.
+                    raise
+                # Later page failed: return what we have so far
                 break
         
         if pages_fetched >= max_pages:
