@@ -89,6 +89,13 @@ class VectraNotFoundError(VectraAPIError):
     pass
 
 
+#: Vectra's OAuth token endpoint allows about one request per 30 seconds per
+#: API client. Used only when a 429 arrives without a Retry-After header.
+TOKEN_DEFAULT_WAIT = 30
+#: Longest the client will wait inside a call for the token endpoint to reopen.
+TOKEN_MAX_WAIT = 35
+
+
 class TokenManager:
     """Manages OAuth2 token lifecycle."""
     
@@ -99,6 +106,7 @@ class TokenManager:
         self._access_token: Optional[str] = None
         self._token_expires_at: Optional[float] = None
         self._token_lock = asyncio.Lock()
+        self._token_blocked_until: float = 0.0
         self.logger = get_logger(__name__)
     
     async def get_access_token(self) -> str:
@@ -133,26 +141,62 @@ class TokenManager:
         auth_string = self.client_id+':'+self.client_secret
         auth_string_base64 = base64.b64encode(auth_string.encode('ascii'))
 
+        # Vectra's token endpoint allows about one request per 30 seconds per
+        # API client. After a 429, do not ask again until the window has passed:
+        # fail fast instead of sending a request that is certain to be refused.
+        remaining = self._token_blocked_until - time.time()
+        if remaining > 0:
+            wait = math.ceil(remaining)
+            raise VectraRateLimitError(
+                f"Vectra's token endpoint is rate limiting this API client; "
+                f"retry in {wait} seconds",
+                status_code=429,
+                retry_after=wait,
+                local=True,
+            )
+
+        headers = {
+            "Content-Type": "application/x-www-form-urlencoded",
+            'Authorization': 'Basic ' + auth_string_base64.decode('ascii')
+        }
+
         async with httpx.AsyncClient() as client:
             try:
-                response = await client.post(
-                    url=self.token_url,
-                    data=payload,
-                    headers={
-                        "Content-Type": "application/x-www-form-urlencoded", 
-                        'Authorization': 'Basic '+auth_string_base64.decode('ascii')
-                    },
-                    timeout=30.0
-                )
+                for attempt in (1, 2):
+                    response = await client.post(
+                        url=self.token_url,
+                        data=payload,
+                        headers=headers,
+                        timeout=30.0
+                    )
+                    if response.status_code != 429:
+                        break
+                    wait = parse_retry_after(response.headers.get("Retry-After")) \
+                        or TOKEN_DEFAULT_WAIT
+                    if attempt == 1 and wait <= TOKEN_MAX_WAIT:
+                        self.logger.warning(
+                            "Token endpoint returned 429; retrying once in %ss", wait
+                        )
+                        await asyncio.sleep(wait)
+                        continue
+                    self._token_blocked_until = time.time() + wait
+                    raise VectraRateLimitError(
+                        f"Vectra's token endpoint is rate limiting this API client; "
+                        f"retry in {wait} seconds",
+                        status_code=429,
+                        retry_after=wait,
+                    )
                 response.raise_for_status()
-                
+
                 token_data = response.json()
                 self._access_token = token_data["access_token"]
                 expires_in = token_data.get("expires_in", 3600)
                 self._token_expires_at = time.time() + expires_in
-                
+
                 self.logger.info("OAuth2 token refreshed successfully")
-                
+
+            except VectraAPIError:
+                raise
             except httpx.HTTPStatusError as e:
                 if e.response.status_code == 401:
                     raise VectraAuthenticationError(

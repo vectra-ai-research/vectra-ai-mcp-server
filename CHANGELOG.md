@@ -8,6 +8,8 @@
 - New tools: `list_hosts`, `list_investigation_tables`, `list_investigation_schemas`, `get_table_schema`.
 - `list_groups` parameters `limit` (default 50) and `include_members`; `list_platform_users` parameter `limit` (default 50). Both report `total_matching`.
 
+- Sign-in (OAuth token) requests that Vectra rejects for rate are retried once after the wait Vectra gives. If they are still refused, the call fails fast with the number of seconds to wait, and no further token requests are sent until that time has passed.
+
 ### Changed
 - All calls use API v3.5. The version is owned by the server; any configured `api_version` is ignored with a warning.
 - Rate-limit and request-timeout settings are not written to saved profiles. Leave them unset unless you must hold a tenant below the built-in pacing.
