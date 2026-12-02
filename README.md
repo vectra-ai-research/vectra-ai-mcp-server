@@ -582,7 +582,6 @@ When using a YAML config file, per-tenant settings can be overridden via environ
 - `VECTRA_TENANT_<NAME>_BASE_URL`
 - `VECTRA_TENANT_<NAME>_CLIENT_ID`
 - `VECTRA_TENANT_<NAME>_CLIENT_SECRET`
-- `VECTRA_TENANT_<NAME>_API_VERSION`
 - `VECTRA_TENANT_<NAME>_REQUEST_TIMEOUT`
 
 Where `<NAME>` is the tenant name in uppercase (e.g., `VECTRA_TENANT_PROD_CLIENT_SECRET`).

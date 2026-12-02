@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from vectra_mcp_server.config import _SUPPORTED_API_VERSIONS, VectraConfig
+from vectra_mcp_server.config import API_VERSION, VectraConfig
 from vectra_mcp_server.vectra_client import VectraClient, VectraNotFoundError
 
 
@@ -24,9 +24,9 @@ def make_client(responses):
     return client
 
 
-def test_only_v35_is_supported_and_default():
-    assert VectraConfig.model_fields["api_version"].default == "v3.5"
-    assert _SUPPORTED_API_VERSIONS == ["v3.5"]
+def test_the_tool_owns_the_api_version():
+    assert API_VERSION == "v3.5"
+    assert VectraConfig.model_fields["api_version"].default == API_VERSION
 
 
 async def test_calls_go_to_v35():
@@ -42,8 +42,7 @@ async def test_a_404_is_raised_without_a_retry():
     assert c.client.request.await_count == 1
 
 
-def test_a_saved_v34_setting_is_moved_to_v35():
+def test_any_configured_version_is_ignored():
     from vectra_mcp_server.config import _validate_api_version
-    assert _validate_api_version("v3.4") == "v3.5"
-    with pytest.raises(ValueError):
-        _validate_api_version("v9")
+    for configured in ("v3.4", "v3", "v9", "", None, "v3.5"):
+        assert _validate_api_version(configured) == API_VERSION

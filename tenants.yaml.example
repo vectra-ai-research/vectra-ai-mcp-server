@@ -10,11 +10,11 @@
 #   VECTRA_TENANT_<NAME_UPPER>_BASE_URL
 #   VECTRA_TENANT_<NAME_UPPER>_CLIENT_ID
 #   VECTRA_TENANT_<NAME_UPPER>_CLIENT_SECRET
-#   VECTRA_TENANT_<NAME_UPPER>_API_VERSION
 #   VECTRA_TENANT_<NAME_UPPER>_OAUTH_TOKEN_URL
 #   VECTRA_TENANT_<NAME_UPPER>_REQUEST_TIMEOUT
 #   VECTRA_TENANT_<NAME_UPPER>_RATE_LIMIT_REQUESTS
 #   VECTRA_TENANT_<NAME_UPPER>_RATE_LIMIT_PERIOD
+#   VECTRA_TENANT_<NAME_UPPER>_RATE_LIMIT_BURST
 #   VECTRA_TENANT_<NAME_UPPER>_CACHE_TTL
 #
 # Example: VECTRA_TENANT_PROD_CLIENT_SECRET=<secret> overrides client_secret for "prod"
@@ -29,13 +29,14 @@ tenants:
     base_url: https://prod-tenant.uw2.portal.vectra.ai
     client_id: "<prod-client-id>"
     client_secret: "<prod-client-secret>"
-    # Optional per-tenant overrides (defaults shown):
-    # api_version: v3.5
+    # Optional per-tenant overrides. Leave the rate limits unset: pacing is built in
+    # and tracks what Vectra allows. Setting them pins today's numbers and blocks
+    # later improvements. Only hold a tenant below the built-in pacing if you must.
     # request_timeout: 30
-    # rate_limit_requests: 8
-    # rate_limit_period: 1
-    # rate_limit_burst: 10
     # cache_ttl: 300
+    # rate_limit_requests:
+    # rate_limit_period:
+    # rate_limit_burst:
 
   - name: staging
     base_url: https://staging-tenant.uw2.portal.vectra.ai

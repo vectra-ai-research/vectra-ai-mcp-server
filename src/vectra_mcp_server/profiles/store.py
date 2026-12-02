@@ -9,7 +9,6 @@ Shape on disk
     profiles:
       acme:
         base_url: https://acme.vectra.ai
-        api_version: v3.5
         credential_ref: vectra-mcp/acme
 
 YAML rather than TOML or JSON because the repo already depends on ``pyyaml``
@@ -46,7 +45,7 @@ from typing import Dict, List, Optional
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from ..config import _validate_api_version, _validate_base_url
+from ..config import _validate_base_url
 
 #: Current on-disk schema version. Present from the first release so a future
 #: format change has something to branch on rather than having to guess.
@@ -93,18 +92,24 @@ class Profile(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     base_url: str
-    api_version: str = "v3.5"
+    #: Deprecated and ignored. The API version belongs to the tool. Kept so an
+    #: older file that names one still loads; never written back.
+    api_version: Optional[str] = None
     credential_ref: Optional[str] = Field(
         default=None,
         description="Pointer into the OS keychain, e.g. 'vectra-mcp/acme'. "
                     "Defaults to 'vectra-mcp/<profile name>' when unset.",
     )
     oauth_token_url_override: Optional[str] = None
-    request_timeout: int = 30
-    rate_limit_requests: int = 8
-    rate_limit_period: int = 1
-    rate_limit_burst: int = 10
-    cache_ttl: int = 300
+    # Runtime options are None unless the user set them, and None is not
+    # written to the file. A saved default would freeze today's value into the
+    # file and stop later improvements to the built-in default from applying.
+    # Leave the rate limits unset unless a tenant genuinely needs less.
+    request_timeout: Optional[int] = None
+    rate_limit_requests: Optional[int] = None
+    rate_limit_period: Optional[int] = None
+    rate_limit_burst: Optional[int] = None
+    cache_ttl: Optional[int] = None
 
     @field_validator("base_url")
     @classmethod
@@ -113,8 +118,14 @@ class Profile(BaseModel):
 
     @field_validator("api_version")
     @classmethod
-    def _api_version(cls, v: str) -> str:
-        return _validate_api_version(v)
+    def _api_version(cls, v: Optional[str]) -> Optional[str]:
+        return None  # ignored; see the field
+
+    def runtime_options(self) -> dict:
+        """Only the options the user set, for building a TenantConfig."""
+        names = ("oauth_token_url_override", "request_timeout", "rate_limit_requests",
+                 "rate_limit_period", "rate_limit_burst", "cache_ttl")
+        return {n: getattr(self, n) for n in names if getattr(self, n) is not None}
 
     def ref_for(self, name: str) -> str:
         """The keychain reference for this profile."""

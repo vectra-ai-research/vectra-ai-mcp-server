@@ -1,9 +1,7 @@
 """v3.5 detection history and workflow state.
 
-Two v3.5-only capabilities, both pinned per-call rather than by moving the
-server's default version: v3.5 documents 12 paths against v3.4's 76 and has no
-accounts / groups / rules / assignments / health, so a server-wide default of
-v3.5 would break most tools.
+Two v3.5 capabilities. The server speaks v3.5 for every call; the version is a
+constant in the tool (`config.API_VERSION`), not a setting.
 
 The awkward part this module guards: `external_reference_id` and
 `investigation_status` are **write-only from the detection resource** — PATCH
@@ -50,9 +48,9 @@ def registered():
 # Version pinning
 # ---------------------------------------------------------------------------
 
-def test_v35_is_supported_but_not_the_default():
-    from vectra_mcp_server.config import _SUPPORTED_API_VERSIONS
-    assert "v3.5" in _SUPPORTED_API_VERSIONS
+def test_the_tool_speaks_v35():
+    from vectra_mcp_server.config import API_VERSION
+    assert API_VERSION == "v3.5"
 
 
 def test_make_request_accepts_a_per_call_version_override():

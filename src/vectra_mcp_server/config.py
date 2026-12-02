@@ -24,9 +24,11 @@ logger = logging.getLogger(__name__)
 # Shared validators
 # ---------------------------------------------------------------------------
 
-# The server targets API v3.5.
-_SUPPORTED_API_VERSIONS = ["v3.5"]
-_LEGACY_API_VERSIONS = ("v3", "v3.1", "v3.2", "v3.3", "v3.4")
+#: The API version this server speaks. It belongs to the tool, not to
+#: configuration: every call goes to this version, and a release that moves to a
+#: newer version changes this one line. An `api_version` still present in an
+#: older tenants file, profile or environment is ignored (see _validate_api_version).
+API_VERSION = "v3.5"
 _VALID_LOG_LEVELS = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 _VALID_LOG_FORMATS = ["json", "text"]
 # Tenant names must be safe for MCP tool name prefixes (alphanumeric + underscore, 1-20 chars)
@@ -43,14 +45,17 @@ def _validate_base_url(v: str) -> str:
     return v
 
 
-def _validate_api_version(v: str) -> str:
-    # Older .env files and saved profiles name v3.4 (the former default).
-    # Move them forward rather than refuse to start.
-    if v in _LEGACY_API_VERSIONS:
-        return "v3.5"
-    if v not in _SUPPORTED_API_VERSIONS:
-        raise ValueError(f"Unsupported API version: {v}. Supported versions: {_SUPPORTED_API_VERSIONS}")
-    return v
+def _validate_api_version(v: Optional[str]) -> str:
+    """Return the version the tool speaks, whatever configuration says.
+
+    Older configuration names a version (v3.4 was the default). Ignore it
+    rather than fail to start, and say so once so nobody believes it applied.
+    """
+    if v and v != API_VERSION:
+        logger.warning(
+            "api_version %r in configuration is ignored; this server uses %s", v, API_VERSION
+        )
+    return API_VERSION
 
 
 # ---------------------------------------------------------------------------
@@ -64,7 +69,7 @@ class VectraConfig(BaseSettings):
     base_url: str = Field(alias="VECTRA_BASE_URL")
     client_id: str = Field(alias="VECTRA_CLIENT_ID")
     client_secret: str = Field(alias="VECTRA_CLIENT_SECRET")
-    api_version: str = Field(default="v3.5", alias="VECTRA_API_VERSION")
+    api_version: str = Field(default=API_VERSION, alias="VECTRA_API_VERSION")
     oauth_token_url_override: Optional[str] = Field(default=None, alias="VECTRA_OAUTH_TOKEN_URL")
 
     # Request Configuration
@@ -144,7 +149,7 @@ class TenantConfig(BaseModel):
     base_url: str
     client_id: str
     client_secret: str
-    api_version: str = "v3.5"
+    api_version: str = API_VERSION
     oauth_token_url_override: Optional[str] = None
     request_timeout: int = 30
     rate_limit_requests: int = 8

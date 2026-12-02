@@ -244,9 +244,23 @@ def test_base_url_gets_a_scheme_and_loses_a_trailing_slash():
     assert Profile(base_url="acme.vectra.ai/").base_url == "https://acme.vectra.ai"
 
 
-def test_an_unsupported_api_version_is_rejected():
-    with pytest.raises(Exception):
-        Profile(base_url="https://x.vectra.ai", api_version="v9")
+def test_an_api_version_in_a_profile_is_ignored_and_never_written():
+    p = Profile(base_url="https://x.vectra.ai", api_version="v3.4")
+    assert p.api_version is None
+    assert "api_version" not in p.model_dump(exclude_none=True)
+
+
+def test_unset_runtime_options_are_not_written_so_defaults_stay_improvable():
+    p = Profile(base_url="https://x.vectra.ai")
+    assert p.runtime_options() == {}
+    dumped = p.model_dump(exclude_none=True)
+    for key in ("rate_limit_requests", "rate_limit_period", "rate_limit_burst", "request_timeout", "cache_ttl"):
+        assert key not in dumped
+
+
+def test_options_the_user_did_set_are_kept():
+    p = Profile(base_url="https://x.vectra.ai", rate_limit_requests=4)
+    assert p.runtime_options() == {"rate_limit_requests": 4}
 
 
 def test_profile_file_defaults_are_empty():

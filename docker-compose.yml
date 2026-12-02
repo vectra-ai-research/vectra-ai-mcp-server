@@ -14,7 +14,6 @@ services:
       - VECTRA_BASE_URL=${VECTRA_BASE_URL}
       - VECTRA_CLIENT_ID=${VECTRA_CLIENT_ID}
       - VECTRA_CLIENT_SECRET=${VECTRA_CLIENT_SECRET}
-      - VECTRA_API_VERSION=${VECTRA_API_VERSION:-v3.4}
       - VECTRA_OAUTH_TOKEN_URL=${VECTRA_OAUTH_TOKEN_URL}
 
       # For multi-tenant mode, set VECTRA_CONFIG_FILE to point to a YAML config:
@@ -29,8 +28,9 @@ services:
 
       # Request Configuration
       - VECTRA_REQUEST_TIMEOUT=${VECTRA_REQUEST_TIMEOUT:-30}
-      - VECTRA_RATE_LIMIT_REQUESTS=${VECTRA_RATE_LIMIT_REQUESTS:-100}
-      - VECTRA_RATE_LIMIT_PERIOD=${VECTRA_RATE_LIMIT_PERIOD:-60}
+      # Rate limiting is built in. Do not add VECTRA_RATE_LIMIT_* or
+      # VECTRA_INVESTIGATION_SUBMITS_PER_MINUTE here unless you must hold the
+      # server below its built-in pacing; setting them blocks later improvements.
 
       # Cache Configuration
       - VECTRA_CACHE_TTL=${VECTRA_CACHE_TTL:-300}

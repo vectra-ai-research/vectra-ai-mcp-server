@@ -119,13 +119,7 @@ def _tenant_from_profile(
         base_url=profile.base_url,
         client_id=credential.client_id,
         client_secret=credential.client_secret,
-        api_version=profile.api_version,
-        oauth_token_url_override=profile.oauth_token_url_override,
-        request_timeout=profile.request_timeout,
-        rate_limit_requests=profile.rate_limit_requests,
-        rate_limit_period=profile.rate_limit_period,
-        rate_limit_burst=profile.rate_limit_burst,
-        cache_ttl=profile.cache_ttl,
+        **profile.runtime_options(),
     )
 
 

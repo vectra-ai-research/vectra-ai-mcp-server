@@ -12,7 +12,7 @@ import httpx
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 
 from . import __version__
-from .config import VectraConfig
+from .config import API_VERSION, VectraConfig
 from .rate_limit import (
     SlidingWindowLimiter,
     WaitTooLong,
@@ -644,7 +644,7 @@ class VectraClient:
             if value is not None:
                 params[key] = value
         return await self._make_request(
-            "GET", "hosts/", params=params, api_version="v3.5"
+            "GET", "hosts/", params=params, api_version=API_VERSION
         )
 
     async def get_host(self, host_id: int) -> Dict[str, Any]:
@@ -789,7 +789,7 @@ class VectraClient:
             if change_type:
                 params["change_type"] = change_type
             response = await self._make_request(
-                "GET", "events/detections/", params=params, api_version="v3.5"
+                "GET", "events/detections/", params=params, api_version=API_VERSION
             )
             for event in response.get("events", []) or []:
                 merged[event.get("id")] = event
@@ -825,7 +825,7 @@ class VectraClient:
         if investigation_status is not None:
             payload["investigation_status"] = investigation_status
         return await self._make_request(
-            "PATCH", "detections/", json_data=payload, api_version="v3.5"
+            "PATCH", "detections/", json_data=payload, api_version=API_VERSION
         )
 
     async def reopen_detections(self, detection_ids: list) -> Dict[str, Any]:
@@ -1346,13 +1346,13 @@ class VectraClient:
             "source_id": source_id,
         }.items() if v is not None}
         return await self._make_request(
-            "GET", "investigations/tables/", params=params or None, api_version="v3.5"
+            "GET", "investigations/tables/", params=params or None, api_version=API_VERSION
         )
 
     async def get_investigation_table(self, table: str) -> Dict[str, Any]:
         """GET /api/v3.5/investigations/tables/{table}/"""
         return await self._make_request(
-            "GET", f"investigations/tables/{quote(table, safe='')}/", api_version="v3.5"
+            "GET", f"investigations/tables/{quote(table, safe='')}/", api_version=API_VERSION
         )
 
     async def list_investigation_schemas(self) -> Dict[str, Any]:
@@ -1361,7 +1361,7 @@ class VectraClient:
         Global, not per tenant: it can name tables this tenant has no data for.
         """
         return await self._make_request(
-            "GET", "investigations/schemas/", api_version="v3.5"
+            "GET", "investigations/schemas/", api_version=API_VERSION
         )
 
     async def get_investigation_table_schema(self, table_name: str) -> Dict[str, Any]:
@@ -1369,7 +1369,7 @@ class VectraClient:
         return await self._make_request(
             "GET",
             f"investigations/schemas/{quote(table_name, safe='')}/",
-            api_version="v3.5",
+            api_version=API_VERSION,
         )
 
     # Search functionality
@@ -1426,7 +1426,7 @@ class VectraClient:
             if value is not None:
                 params[key] = value
         return await self._make_request(
-            "GET", "findings/", params=params, api_version="v3.5"
+            "GET", "findings/", params=params, api_version=API_VERSION
         )
 
     async def get_host_findings(
@@ -1468,7 +1468,7 @@ class VectraClient:
             if value is not None:
                 params[key] = value
         return await self._make_request(
-            "GET", f"hosts/{host_id}/findings/", params=params, api_version="v3.5"
+            "GET", f"hosts/{host_id}/findings/", params=params, api_version=API_VERSION
         )
 
     async def get_finding_types(
@@ -1490,7 +1490,7 @@ class VectraClient:
             "GET",
             "finding_types/",
             params={"size": size, "page": page, "page_size": page_size},
-            api_version="v3.5",
+            api_version=API_VERSION,
         )
 
     async def get_finding_entities(
@@ -1507,7 +1507,7 @@ class VectraClient:
             "GET",
             f"findings/{finding_id}/entities/",
             params={"page": page, "page_size": page_size},
-            api_version="v3.5",
+            api_version=API_VERSION,
         )
 
     async def search_by_name(self, name: str, entity_type: Optional[str] = None) -> Dict[str, Any]:

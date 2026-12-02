@@ -36,7 +36,7 @@ import sys
 from typing import Optional, Sequence
 
 from . import __version__
-from .config import ServerConfiguration
+from .config import API_VERSION, ServerConfiguration
 from .profiles.credentials import (
     Credential,
     CredentialStore,
@@ -176,7 +176,7 @@ def cmd_add(args, store: ProfileStore, credentials: CredentialStore) -> int:
         raise CliError("a client secret is required")
 
     try:
-        profile = Profile(base_url=base_url, api_version=args.api_version)
+        profile = Profile(base_url=base_url)
         credential = Credential(client_id=client_id, client_secret=client_secret)
     except Exception as exc:
         raise CliError(str(exc)) from exc
@@ -227,13 +227,7 @@ def _server_config_for(profile: Profile, credential: Credential) -> ServerConfig
         base_url=profile.base_url,
         client_id=credential.client_id,
         client_secret=credential.client_secret,
-        api_version=profile.api_version,
-        oauth_token_url_override=profile.oauth_token_url_override,
-        request_timeout=profile.request_timeout,
-        rate_limit_requests=profile.rate_limit_requests,
-        rate_limit_period=profile.rate_limit_period,
-        rate_limit_burst=profile.rate_limit_burst,
-        cache_ttl=profile.cache_ttl,
+        **profile.runtime_options(),
     ))
 
 
@@ -297,7 +291,7 @@ def cmd_show(args, store: ProfileStore, credentials: CredentialStore) -> int:
 
     out(f"profile      {name}{' (active)' if store.active_name() == name else ''}")
     out(f"tenant       {profile.base_url}")
-    out(f"api version  {profile.api_version}")
+    out(f"api version  {API_VERSION}")
     out(f"client id    {client_id}")
     out(f"secret       {secret_state}")
     out(f"config file  {store.path}")
@@ -387,7 +381,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("name")
     p_add.add_argument("--base-url", help="tenant URL; prompted for if omitted")
     p_add.add_argument("--client-id", help="API client ID; prompted for if omitted")
-    p_add.add_argument("--api-version", default="v3.5")
+    p_add.add_argument("--api-version", help=argparse.SUPPRESS)  # deprecated, ignored
     p_add.add_argument(
         "--secret-stdin",
         action="store_true",
