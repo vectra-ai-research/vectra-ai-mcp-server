@@ -413,7 +413,7 @@ class DetectionMCPTools(BaseMCPTools):
             search_params["last_timestamp_lte"] = end_date.isoformat()
 
         search_params["auto_paginate"] = True  # Enable auto-pagination
-        search_params["size"] = "regular"
+        search_params["size"] = "detailed"  # regular omits is_triaged and type
         
         detections_response = await self.client.get_detections(**search_params)
         detections = detections_response.get("results", [])
