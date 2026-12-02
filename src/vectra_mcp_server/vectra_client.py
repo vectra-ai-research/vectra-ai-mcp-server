@@ -295,7 +295,8 @@ class VectraClient:
             self.config.api_base_url if api_version is None
             else f"{self.config.base_url}/api/{api_version}"
         )
-        
+        url = urljoin(api_base + "/", endpoint.lstrip("/"))
+
         # Prepare headers
         headers = {
             "Authorization": f"Bearer {access_token}",
