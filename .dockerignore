@@ -9,6 +9,10 @@ __pycache__/
 # Development files
 .env
 .env.local
+
+# Never bake tenant credentials into an image; mount tenants.yaml at runtime.
+tenants.yaml
+profiles.yaml
 .git/
 .gitignore
 .python-version
