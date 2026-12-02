@@ -6,6 +6,7 @@ from typing import Literal, List, Annotated
 from pydantic import Field
 import json
 
+from ..rate_limit import DEFAULT_LIMITS, INVESTIGATION_SUBMIT
 from ..utils.logging import get_logger
 from ..utils.validators import validate_date_range
 from .base import (
@@ -21,6 +22,12 @@ logger = get_logger(__name__)
 # Hard timeout for investigation API calls (seconds).
 # Prevents a slow/hanging Vectra API from blocking the entire MCP server.
 _INVESTIGATION_TIMEOUT = 20
+
+#: Submitting a query can also wait for a free slot under Vectra's limit of 5
+#: submissions a minute (see rate_limit.py). That wait is not the API being slow,
+#: so it must not count against the timeout above: with only 20 seconds, a
+#: submission paced for 30 would be cancelled and reported as a timeout.
+_SUBMIT_TIMEOUT = _INVESTIGATION_TIMEOUT + DEFAULT_LIMITS[INVESTIGATION_SUBMIT].max_wait
 
 #: A token safe to emit as an unquoted SQL identifier.
 _BARE_IDENT = r"[A-Za-z_][A-Za-z0-9_]*"
@@ -686,7 +693,7 @@ class InvestigationMCPTools(BaseMCPTools):
         ],
     ) -> str:
         """
-        Submit an investigation SQL query and return the request_id. This tool returns immediately — the query runs asynchronously. Use get_investigation_results with the returned request_id to fetch results. Before using this tool, ALWAYS call get_investigation_sql_reference, then list_investigation_tables and get_table_schema (or get_investigation_schema if live discovery is unavailable) first. The query MUST be a single line (no newlines), MUST use single quotes for string literals only (no double quotes anywhere), MUST write column aliases as bare unquoted identifiers (AS failure_count, ORDER BY failure_count), and MUST NOT contain escaped quotes.
+        Submit an investigation SQL query and return the request_id. This tool returns as soon as the query is accepted — the query runs asynchronously. Use get_investigation_results with the returned request_id to fetch results. Vectra allows 5 submissions per minute, so this tool may wait up to 45 seconds for a free slot before submitting. If the next slot is further away it does not submit and returns rate_limited with retry_after_seconds: wait that long, then call run_investigation again with the same query. Before using this tool, ALWAYS call get_investigation_sql_reference, then list_investigation_tables and get_table_schema (or get_investigation_schema if live discovery is unavailable) first. The query MUST be a single line (no newlines), MUST use single quotes for string literals only (no double quotes anywhere), MUST write column aliases as bare unquoted identifiers (AS failure_count, ORDER BY failure_count), and MUST NOT contain escaped quotes.
 
         Returns:
             str: JSON with request_id and searchable_range. Use request_id with get_investigation_results.
@@ -712,14 +719,14 @@ class InvestigationMCPTools(BaseMCPTools):
         query = query.replace('"', "'")
         query = unquote_identifier_aliases(query)
 
-        from ..vectra_client import VectraAPIError
+        from ..vectra_client import VectraAPIError, VectraRateLimitError
 
         logger.info("run_investigation: submitting query: %s", query)
 
         try:
             submission = await asyncio.wait_for(
                 self.client.create_investigation(query),
-                timeout=_INVESTIGATION_TIMEOUT,
+                timeout=_SUBMIT_TIMEOUT,
             )
             request_id = submission.get("requestId") or submission.get("request_id")
             logger.info("run_investigation: query submitted, request_id=%s", request_id)
@@ -731,10 +738,33 @@ class InvestigationMCPTools(BaseMCPTools):
                 "next_step": "Call get_investigation_results with this request_id to fetch results. The query may take a few seconds to complete.",
             }, indent=2)
         except asyncio.TimeoutError:
-            logger.error("run_investigation: API call timed out after %ds for query: %s", _INVESTIGATION_TIMEOUT, query)
+            logger.error("run_investigation: API call timed out after %ds for query: %s", _SUBMIT_TIMEOUT, query)
             return json.dumps({
-                "error": f"Investigation API timed out after {_INVESTIGATION_TIMEOUT}s. The Vectra API may be slow or unreachable. Try again.",
+                "error": f"Investigation API timed out after {_SUBMIT_TIMEOUT:g}s. The Vectra API may be slow or unreachable. Try again.",
                 "query": query,
+            }, indent=2)
+        except VectraRateLimitError as e:
+            # Either our own pacing found no slot soon enough (e.local) or Vectra
+            # answered 429 anyway. Both mean the same to the caller: nothing was
+            # run, wait, then send the same query again. Returned as data, not
+            # raised, so the agent reads a number instead of a stack trace.
+            retry_after = int(e.retry_after or 60)
+            logger.warning(
+                "run_investigation: rate limited (%s), retry after %ds",
+                "paced by the server" if e.local else "429 from Vectra", retry_after,
+            )
+            return json.dumps({
+                "error": str(e),
+                "rate_limited": True,
+                "retry_after_seconds": retry_after,
+                "source": "mcp_server_pacing" if e.local else "vectra_api",
+                "message": (
+                    f"The query was not submitted. Vectra limits Investigate submissions "
+                    f"(5 per minute by default). Wait {retry_after} seconds, then call "
+                    f"run_investigation again with the same query."
+                ),
+                "query": query,
+                "status_code": 429,
             }, indent=2)
         except VectraAPIError as e:
             logger.error("run_investigation: API error status_code=%s error=%s", e.status_code, str(e))

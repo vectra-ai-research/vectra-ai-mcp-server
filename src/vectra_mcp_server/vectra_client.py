@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import math
 import time
 from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin, urlencode, urlparse, parse_qs, quote
@@ -12,6 +13,13 @@ from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_excep
 
 from . import __version__
 from .config import VectraConfig
+from .rate_limit import (
+    SlidingWindowLimiter,
+    WaitTooLong,
+    endpoint_key,
+    parse_retry_after,
+    resolve_limits,
+)
 from .utils.logging import get_logger
 
 #: Sent on every request to the Vectra API. Tenant-side logging groups calls by
@@ -46,8 +54,29 @@ class VectraAuthenticationError(VectraAPIError):
 
 
 class VectraRateLimitError(VectraAPIError):
-    """Rate limiting API errors."""
-    pass
+    """Rate limiting API errors.
+
+    Raised in two situations, told apart by ``local``:
+
+    * ``local=False``: Vectra answered 429.
+    * ``local=True``: the client's own pacing refused the call because no slot
+      opens soon enough (see ``rate_limit.py``). Nothing was sent to Vectra.
+
+    ``retry_after`` is whole seconds to wait before trying again, or None when
+    the server gave no hint and the endpoint has no pacing of its own.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        status_code: Optional[int] = None,
+        response_data: Optional[Dict] = None,
+        retry_after: Optional[int] = None,
+        local: bool = False,
+    ):
+        super().__init__(message, status_code=status_code, response_data=response_data)
+        self.retry_after = retry_after
+        self.local = local
 
 
 class VectraNotFoundError(VectraAPIError):
@@ -184,7 +213,13 @@ class VectraClient:
             requests_per_period=config.rate_limit_requests,
             period=config.rate_limit_period
         )
-        
+
+        # Endpoints Vectra limits more tightly than the general limiter above.
+        # POST /investigations/ allows 5 a minute; see rate_limit.py.
+        self._endpoint_limiters: Dict[tuple, SlidingWindowLimiter] = {
+            key: SlidingWindowLimiter(limit) for key, limit in resolve_limits().items()
+        }
+
         # HTTP client configuration
         self.client = httpx.AsyncClient(
             timeout=httpx.Timeout(config.request_timeout),
@@ -201,6 +236,13 @@ class VectraClient:
         """Close the HTTP client."""
         await self.client.aclose()
     
+    def _endpoint_limiter(self, method: str, endpoint: str) -> Optional[SlidingWindowLimiter]:
+        """The tighter limiter for this endpoint, if Vectra limits it separately."""
+        limiters = getattr(self, "_endpoint_limiters", None)
+        if not limiters:
+            return None
+        return limiters.get(endpoint_key(method, endpoint))
+
     @retry(
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=1, min=1, max=10),
@@ -224,6 +266,28 @@ class VectraClient:
                 no accounts/groups/rules/assignments/health, so the server stays
                 on v3.4 by default and pins individual calls forward.
         """
+        # The endpoint's own limit comes first: waiting for it should not hold a
+        # slot in the general limiter.
+        endpoint_limiter = self._endpoint_limiter(method, endpoint)
+        if endpoint_limiter is not None:
+            limit = endpoint_limiter.limit
+            try:
+                waited = await endpoint_limiter.acquire()
+            except WaitTooLong as e:
+                raise VectraRateLimitError(
+                    f"Vectra allows {limit.requests} {method.upper()} requests per "
+                    f"{limit.period:g} seconds to /{endpoint.strip('/')}/. The next slot "
+                    f"opens in {e.retry_after} seconds.",
+                    status_code=429,
+                    retry_after=e.retry_after,
+                    local=True,
+                )
+            if waited >= 1:
+                self.logger.info(
+                    "Paced %s /%s: waited %.0fs for a free slot (limit %d per %gs)",
+                    method.upper(), endpoint.strip("/"), waited, limit.requests, limit.period,
+                )
+
         await self.rate_limiter.acquire()
 
         # Get access token
@@ -277,9 +341,20 @@ class VectraClient:
                     status_code=404
                 )
             elif response.status_code == 429:
+                # Vectra says no despite our pacing, usually because another
+                # process shares this tenant's budget. Honor its hint, and hold
+                # our own later calls to this endpoint for as long.
+                retry_after = parse_retry_after(response.headers.get("Retry-After"))
+                if endpoint_limiter is not None:
+                    retry_after = retry_after or math.ceil(endpoint_limiter.limit.period)
+                    endpoint_limiter.penalize(retry_after)
+                message = "Rate limit exceeded"
+                if retry_after:
+                    message += f"; retry after {retry_after} seconds"
                 raise VectraRateLimitError(
-                    "Rate limit exceeded",
-                    status_code=429
+                    message,
+                    status_code=429,
+                    retry_after=retry_after,
                 )
             elif not response.is_success:
                 error_msg = f"API request failed with status {response.status_code}"
