@@ -464,14 +464,17 @@ class InvestigationMCPTools(BaseMCPTools):
         """
         DEPRECATED -- use close_detections instead. Marks or unmarks detections as fixed.
 
+        NOT SUPPORTED ON API v3.5: the 'mark_as_fixed' field is no longer accepted, so
+        this call is expected to fail. Use close_detections and reopen_detections.
+
         This writes the legacy 'mark_as_fixed' field via PATCH /detections, which is
         SEPARATE STATE from the close/open lifecycle. A detection closed with
         close_detections cannot be reopened by calling this with mark_fixed=False,
         and a detection marked fixed here does not carry a close reason.
 
         Prefer close_detections (which records why: remediated or benign) and
-        reopen_detections (which reverses it). This tool remains only for
-        compatibility with existing callers and will be removed in 0.5.0.
+        reopen_detections (which reverses it). This tool is kept only so existing
+        callers get a clear message, and will be removed in a future release.
 
         Returns:
             str: Confirmation message of operation.
