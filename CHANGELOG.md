@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `get_detection_context`: the EDR process context Vectra attached to a detection, plus the summary of key entities. On API v3.5 the process context is no longer on the detection resource; it is on the detection's events at `size=regular` or larger, which no existing tool requested. The tool groups repeated processes into distinct binaries (name, SHA-256, path, account, count, time range, parent process IDs) and caps the raw list.
+
 ## 1.1.0-rc.2
 
 Supersedes 1.1.0-rc.1, which was published before the sign-in retry and the image build fix below. Everything listed under 1.1.0-rc.2 is in this release.

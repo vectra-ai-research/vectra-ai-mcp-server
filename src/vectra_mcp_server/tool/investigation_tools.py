@@ -6,6 +6,7 @@ from typing import Literal, List, Annotated
 from pydantic import Field
 import json
 
+from ..detection_context import shape_detection_context
 from ..rate_limit import DEFAULT_LIMITS, INVESTIGATION_SUBMIT
 from ..utils.logging import get_logger
 from ..utils.validators import validate_date_range
@@ -236,6 +237,8 @@ class InvestigationMCPTools(BaseMCPTools):
         self._register_tool(self.get_investigation_results, READ_ONLY)
         # v3.5 events endpoint — lifecycle and MITRE, neither on the detection.
         self._register_tool(self.get_detection_history, READ_ONLY)
+        # Same endpoint at size=regular: EDR process context and the entity summary.
+        self._register_tool(self.get_detection_context, READ_ONLY)
         # Overwrites customer workflow metadata, not security state.
         self._register_tool(self.set_detection_workflow_state, ADDITIVE)
 
@@ -568,6 +571,67 @@ class InvestigationMCPTools(BaseMCPTools):
             return json.dumps(result, indent=2)
         except Exception as e:
             raise Exception(f"Failed to get history for detection {detection_id}: {str(e)}")
+
+    async def get_detection_context(
+        self,
+        detection_id: Annotated[
+            int,
+            Field(description="ID of the detection to retrieve process context for.", ge=1)
+        ],
+        process_limit: Annotated[
+            int,
+            Field(
+                description=(
+                    "Most raw processes to return per EDR source. The `groups` list "
+                    "always covers every process. Default 50."
+                ),
+                ge=0, le=1000,
+            )
+        ] = 50,
+    ) -> str:
+        """
+        Get the EDR process context Vectra attached to a detection, and the
+        summary of key entities for it.
+
+        On API v3.5 the process context is not on the detection itself, so
+        get_detection_details never shows it. It is on the detection's events
+        and only at the larger response sizes. This tool fetches it and shapes it.
+
+        What you get:
+        - `process_context`: one block per EDR source (for example `crowdstrike`),
+          with `query_status`, `groups` (the distinct binaries: name, sha256_hash,
+          file_path, account, count, first_seen, last_seen, parent_process_ids,
+          sample commands) and the raw `processes`, capped by `process_limit`.
+        - `summary`: Vectra's own summary of the entities involved (for example the
+          destinations), from the newest event that carries a full snapshot.
+
+        These are the processes seen on the host around the detection's time window.
+        They are candidates, not a verdict. Judge a binary by its sha256_hash and
+        signer, never by its name or file path alone: a trusted name in a trusted
+        directory can be a replacement binary. A binary that starts again every few
+        minutes under new process IDs has a parent or a scheduled trigger; stopping
+        one instance will not stop it.
+
+        If `process_context` is empty, no EDR integration is configured for the
+        tenant, the process query has not finished or failed (see `query_status`),
+        or the detection carries none.
+
+        Makes one request per investigation status (six) because the events API
+        hides every status but the one you name.
+
+        Returns:
+            str: JSON with `process_context`, `summary`, `events_examined` and a `note`.
+        """
+        try:
+            events = await self.client.get_detection_events(
+                detection_id=detection_id, size="regular"
+            )
+            result = shape_detection_context(
+                events.get("events", []), detection_id, process_limit
+            )
+            return json.dumps(result, indent=2)
+        except Exception as e:
+            raise Exception(f"Failed to get context for detection {detection_id}: {str(e)}")
 
     async def set_detection_workflow_state(
         self,
